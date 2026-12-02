@@ -1,0 +1,23 @@
+[package]
+name = "caudex-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "caudex"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+caudex-core.workspace = true
+caudex-onenote.workspace = true
+caudex-speedynote.workspace = true
+clap = { version = "4", features = ["derive"] }
+serde_json.workspace = true
+tempfile.workspace = true
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }

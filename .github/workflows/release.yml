@@ -1,0 +1,138 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.asset_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset_name: caudex-macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bin_name: caudex
+            archive_ext: tar.gz
+            linux_cross: false
+          - asset_name: caudex-macos-amd64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            bin_name: caudex
+            archive_ext: tar.gz
+            linux_cross: false
+          - asset_name: caudex-windows-arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            bin_name: caudex.exe
+            archive_ext: zip
+            linux_cross: false
+          - asset_name: caudex-windows-amd64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin_name: caudex.exe
+            archive_ext: zip
+            linux_cross: false
+          - asset_name: caudex-linux-arm64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            bin_name: caudex
+            archive_ext: tar.gz
+            linux_cross: true
+          - asset_name: caudex-linux-amd64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin_name: caudex
+            archive_ext: tar.gz
+            linux_cross: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux ARM64 cross-linker
+        if: matrix.linux_cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --locked --bin caudex --target ${{ matrix.target }}
+
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p "dist/${{ matrix.asset_name }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "dist/${{ matrix.asset_name }}/"
+          cp LICENSE "dist/${{ matrix.asset_name }}/"
+          cp docs/dependency-licenses.md "dist/${{ matrix.asset_name }}/"
+          cp vendor/onenote_parser/LICENSE "dist/${{ matrix.asset_name }}/MPL-2.0-onenote_parser-LICENSE"
+          cp vendor/onenote_parser/CAUDEX.md "dist/${{ matrix.asset_name }}/onenote_parser-CAUDEX.md"
+          tar -C dist -czf "dist/${{ matrix.asset_name }}.tar.gz" "${{ matrix.asset_name }}"
+
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pkg = "dist/${{ matrix.asset_name }}"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" $pkg
+          Copy-Item "LICENSE" $pkg
+          Copy-Item "docs/dependency-licenses.md" $pkg
+          Copy-Item "vendor/onenote_parser/LICENSE" "$pkg/MPL-2.0-onenote_parser-LICENSE"
+          Copy-Item "vendor/onenote_parser/CAUDEX.md" "$pkg/onenote_parser-CAUDEX.md"
+          Compress-Archive -Path $pkg -DestinationPath "dist/${{ matrix.asset_name }}.zip"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.asset_name }}
+          path: dist/${{ matrix.asset_name }}.${{ matrix.archive_ext }}
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

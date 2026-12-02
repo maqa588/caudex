@@ -1,0 +1,13 @@
+[package]
+name = "caudex-onenote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+caudex-core.workspace = true
+onenote_parser = { version = "=2.1.0", features = ["onepkg"] }
+time = { version = "0.3", features = ["formatting"] }
+typed-path = "0.12"
